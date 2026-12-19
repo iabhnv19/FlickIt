@@ -1,4 +1,4 @@
-# MouseGestures
+# FlickIt
 
 A Windows (net8.0-windows) console app that watches raw mouse input via a
 low-level mouse hook and fires *gestures* mapped to actions.
@@ -6,7 +6,7 @@ low-level mouse hook and fires *gestures* mapped to actions.
 ## Build & run (on Windows)
 
 ```
-dotnet run --project MouseGestures
+dotnet run --project FlickIt.csproj
 ```
 
 The app installs two low-level hooks (mouse + keyboard) and keeps running.
