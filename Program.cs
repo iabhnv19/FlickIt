@@ -79,17 +79,19 @@ internal static class Program
     private const uint KEYEVENTF_KEYUP = 0x0004;
 
     private delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
+    private static readonly HookProc MouseHookCallback = MouseHookProc;
     private delegate IntPtr KeyboardHookDelegate(int nCode, IntPtr wParam, IntPtr lParam);
+    private static readonly KeyboardHookDelegate KeyboardHookCallback = KeyboardHookProc;
 
     // P/Invoke declarations
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT lpPoint);
 
-    [DllImport("user32.dll")]
-    private static extern IntPtr SetWindowsHookEx(int idHook, HookProc ph, IntPtr hMod, ref int lpThreadId);
+    [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW", SetLastError = true)]
+    private static extern IntPtr SetWindowsHookEx(int idHook, HookProc ph, IntPtr hMod, IntPtr lpThreadId);
 
-    [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW")]
-    private static extern IntPtr SetWindowsHookExKeyboard(int idHook, KeyboardHookDelegate ph, IntPtr hMod, ref int lpThreadId);
+    [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW", SetLastError = true)]
+    private static extern IntPtr SetWindowsHookExKeyboard(int idHook, KeyboardHookDelegate ph, IntPtr hMod, IntPtr lpThreadId);
 
     [DllImport("user32.dll")]
     private static extern bool UnhookWindowsHookEx(IntPtr hhk);
@@ -106,11 +108,8 @@ internal static class Program
     [DllImport("user32.dll")]
     private static extern IntPtr DispatchMessage(ref MSG lpMsg);
 
-    [DllImport("user32.dll")]
+    [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
     private static extern IntPtr GetModuleHandle(string lpModuleName);
-
-    [DllImport("user32.dll")]
-    private static extern bool ShowDesktop();
 
     [DllImport("user32.dll")]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmd);
@@ -119,7 +118,7 @@ internal static class Program
     private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
-    private static extern bool keybd_event(uint bVk, uint bScan, uint dwFlags);
+    private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 
     [DllImport("user32.dll")]
     private static extern bool LockWorkStation();
@@ -148,9 +147,8 @@ internal static class Program
         s_engine = new GestureEngine();
         s_engine.Gesture += OnGestureDetected;
 
-        // Install the low-level mouse hook.
-        int threadId = 0;
-        s_mouseHook = SetWindowsHookEx(WH_MOUSE_LL, MouseHookProc, GetModuleHandle(null), ref threadId);
+        // Install the low-level mouse hook (global hook: threadId 0).
+        s_mouseHook = SetWindowsHookEx(WH_MOUSE_LL, MouseHookCallback, IntPtr.Zero, IntPtr.Zero);
         if (s_mouseHook == IntPtr.Zero)
         {
             Console.WriteLine("Failed to install the low-level mouse hook.");
@@ -158,7 +156,7 @@ internal static class Program
         }
 
         // Install the low-level keyboard hook (used to detect Win+D).
-        s_keyboardHook = SetWindowsHookExKeyboard(WH_KEYBOARD_LL, KeyboardHookProc, GetModuleHandle(null), ref threadId);
+        s_keyboardHook = SetWindowsHookExKeyboard(WH_KEYBOARD_LL, KeyboardHookCallback, IntPtr.Zero, IntPtr.Zero);
         if (s_keyboardHook == IntPtr.Zero)
         {
             Console.WriteLine("Failed to install the low-level keyboard hook.");
@@ -264,7 +262,7 @@ internal static class Program
                 ShowWindow(GetForegroundWindow(), SW_MINIMIZE);
                 break;
             case "ShowDesktop":
-                ShowDesktop();
+                ShowDesktopViaShell();
                 break;
             case "VolumeUp":
                 KeyPress(VK_VOLUME_UP);
@@ -283,8 +281,20 @@ internal static class Program
 
     private static void KeyPress(uint vk)
     {
-        keybd_event(vk, 0, KEYEVENTF_KEYDOWN);
-        keybd_event(vk, 0, KEYEVENTF_KEYUP);
+        byte b = (byte)vk;
+        keybd_event(b, 0, KEYEVENTF_KEYDOWN, UIntPtr.Zero);
+        keybd_event(b, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+    }
+
+    // Windows has no ShowDesktop() Win32 API; use the Shell COM automation
+    // object which exposes ToggleDesktop().
+    private static void ShowDesktopViaShell()
+    {
+        Type shellType = Type.GetTypeFromProgID("Shell.Application");
+        if (shellType == null) return;
+        object shell = Activator.CreateInstance(shellType);
+        shellType.InvokeMember("ToggleDesktop", System.Reflection.BindingFlags.InvokeMethod, null, shell, null);
+        Marshal.ReleaseComObject(shell);
     }
 }
 
