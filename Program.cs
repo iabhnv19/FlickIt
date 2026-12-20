@@ -79,7 +79,7 @@ internal static class Program
     private const uint KEYEVENTF_KEYUP = 0x0004;
 
     private delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);
-    private delegate IntPtr KeyboardHookProc(int nCode, IntPtr wParam, IntPtr lParam);
+    private delegate IntPtr KeyboardHookDelegate(int nCode, IntPtr wParam, IntPtr lParam);
 
     // P/Invoke declarations
     [DllImport("user32.dll")]
@@ -87,6 +87,9 @@ internal static class Program
 
     [DllImport("user32.dll")]
     private static extern IntPtr SetWindowsHookEx(int idHook, HookProc ph, IntPtr hMod, ref int lpThreadId);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowsHookExW")]
+    private static extern IntPtr SetWindowsHookExKeyboard(int idHook, KeyboardHookDelegate ph, IntPtr hMod, ref int lpThreadId);
 
     [DllImport("user32.dll")]
     private static extern bool UnhookWindowsHookEx(IntPtr hhk);
@@ -155,7 +158,7 @@ internal static class Program
         }
 
         // Install the low-level keyboard hook (used to detect Win+D).
-        s_keyboardHook = SetWindowsHookEx(WH_KEYBOARD_LL, KeyboardHookProc, GetModuleHandle(null), ref threadId);
+        s_keyboardHook = SetWindowsHookExKeyboard(WH_KEYBOARD_LL, KeyboardHookProc, GetModuleHandle(null), ref threadId);
         if (s_keyboardHook == IntPtr.Zero)
         {
             Console.WriteLine("Failed to install the low-level keyboard hook.");
@@ -208,13 +211,13 @@ internal static class Program
             switch (msg)
             {
                 case WM_MOUSEMOVE: s_engine.MouseMove(pt.x, pt.y); break;
-                case WM_LBUTTONDOWN: s_engine.MouseDown(Button.Left, pt.x, pt.y); break;
+                case WM_LBUTTONDOWN: s_engine.MouseDown((int)Button.Left, pt.x, pt.y); break;
                 case WM_LBUTTONUP: s_engine.MouseUp(); break;
-                case WM_RBUTTONDOWN: s_engine.MouseDown(Button.Right, pt.x, pt.y); break;
+                case WM_RBUTTONDOWN: s_engine.MouseDown((int)Button.Right, pt.x, pt.y); break;
                 case WM_RBUTTONUP: s_engine.MouseUp(); break;
-                case WM_MBUTTONDOWN: s_engine.MouseDown(Button.Middle, pt.x, pt.y); break;
+                case WM_MBUTTONDOWN: s_engine.MouseDown((int)Button.Middle, pt.x, pt.y); break;
                 case WM_MBUTTONUP: s_engine.MouseUp(); break;
-                case WM_XBUTTONDOWN: s_engine.MouseDown(Button.X1, pt.x, pt.y); break;
+                case WM_XBUTTONDOWN: s_engine.MouseDown((int)Button.X1, pt.x, pt.y); break;
                 case WM_XBUTTONUP: s_engine.MouseUp(); break;
             }
         }
@@ -230,7 +233,7 @@ internal static class Program
         int msg = wParam.ToInt32();
         if (msg == WM_KEYDOWN || msg == WM_KEYUP)
         {
-            KBDLLHOOKSTRUCT k = (KBDLLHOOKSTRUCT)lParam;
+            KBDLLHOOKSTRUCT k = (KBDLLHOOKSTRUCT)Marshal.PtrToStructure(lParam, typeof(KBDLLHOOKSTRUCT));
             if (k.vk == VK_LWIN)
             {
                 if (msg == WM_KEYDOWN) s_winDown = true;
@@ -387,7 +390,7 @@ internal sealed class GestureEngine
         var pts = new List<(int x, int y)>();
         foreach (var m in _moves)
         {
-            if (m.t >= cutoff) pts.Add((m.x, m.y));
+            if (m.Item3 >= cutoff) pts.Add((m.x, m.y));
         }
         if (pts.Count < 5) return false;
 
