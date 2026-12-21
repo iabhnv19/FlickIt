@@ -1,49 +1,329 @@
+<div align="center">
+
 # FlickIt
 
-A Windows (net10.0-windows) console app that watches raw mouse input via a
-low-level mouse hook and fires *gestures* mapped to actions.
+### Fast, private, and lightweight mouse gestures for Windows.
 
-## Build & run (on Windows)
+FlickIt is a small, open-source Windows utility that watches raw mouse input through low-level Win32 hooks and turns simple physical gestures — shakes, double clicks, drags, and hovers — into desktop actions like Show Desktop, Minimize, Volume, Caps Lock, and Lock.
 
+![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)
+![Language](https://img.shields.io/badge/language-C%23-239120?style=for-the-badge&logo=csharp&logoColor=white)
+![Runtime](https://img.shields.io/badge/runtime-.NET%2010-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)
+![Input](https://img.shields.io/badge/input-Win32%20Hooks-6DB33F?style=for-the-badge)
+![Privacy](https://img.shields.io/badge/privacy-100%25%20local-2EA44F?style=for-the-badge)
+![License](https://img.shields.io/badge/license-Add%20one-lightgrey?style=for-the-badge)
+
+</div>
+
+---
+
+## Why this exists
+
+Common desktop actions such as **Win+D**, minimizing the active window, changing volume, or locking the PC usually mean reaching for the keyboard. FlickIt keeps the interaction where your hand already is: on the mouse.
+
+It is built around a simple idea: the gesture path must stay cheap. FlickIt uses a low-level mouse hook, a bounded move history, a 500 ms hover timer, and a 1.5 s gesture debounce. There is no GUI to render, no background indexing, no network traffic, and no administrator requirement.
+
+The workflow is predictable:
+
+```text
+Run FlickIt -> Move/click naturally -> Gesture detected -> Action fired instantly
 ```
+
+There is no account system, sign-in flow, cloud sync, telemetry, analytics service, or tracking endpoint.
+
+## What it provides
+
+| Capability | Description |
+|------------|-------------|
+| Native Mouse Hooks | `WH_MOUSE_LL` receives raw mouse messages; cursor position is read with `GetCursorPos` |
+| Keyboard Hook | `WH_KEYBOARD_LL` watches for the Win key followed by `D` (`Win+D`) |
+| Gesture Detection | Shake, Double Click, Triple Click, Drag, Hover, and Win+D |
+| Action Dispatch | Minimize, Show Desktop, Volume Up/Down, Caps Lock, and Lock Workstation |
+| Easy Remapping | One `GestureActions` dictionary controls every gesture-to-action mapping |
+| Local & Private | No internet permission, no data collection, no admin rights |
+| Tiny Footprint | Single `.csproj`, one source file, no NuGet dependencies |
+
+## Features
+
+### Gesture Engine
+
+- **Shake** — rapid back-and-forth movement (>=5 moves in ~1.5 s, axis direction changes, >60 px travel)
+- **Double Click** — two presses of the same button within 500 ms and ~30 px
+- **Triple Click** — three presses of the same button within the same short burst
+- **Drag** — press a button and move more than 12 px before release
+- **Hover** — mouse idle for 4 s
+- **Win+D** — hold the Windows key, then press `D`
+
+Repeated gestures are debounced for 1.5 s, and Hover fires only once per idle period, so actions do not spam.
+
+### Native Win32 Actions
+
+- Minimize the foreground window with `ShowWindow(hwnd, SW_MINIMIZE)`
+- Show the desktop through the Shell COM `ToggleDesktop()` method
+- Send volume and Caps Lock keys through `keybd_event`
+- Lock the workstation with `LockWorkStation()`
+- All mouse events are passed through with `CallNextHookEx`, so normal clicking and dragging are unaffected
+
+### Customization
+
+Every gesture is a plain string key in `GestureActions`:
+
+```csharp
+private static readonly Dictionary<string, string> GestureActions = new()
+{
+    { "Shake", "Minimize" },
+    { "DoubleClick", "ShowDesktop" },
+    { "TripleClick", "Minimize" },
+    { "Drag", "VolumeUp" },
+    { "Hover", "Lock" },
+    { "Win+D", "Minimize" },
+};
+```
+
+Change the action name or add more gestures in `GestureEngine` to extend the behavior.
+
+### Privacy
+
+- Runs completely offline
+- Reads only mouse/keyboard input events needed for gesture detection
+- Does not inject mouse clicks
+- Does not write to files or the registry
+- No administrator privileges required
+
+## Quick start
+
+### Requirements
+
+- Windows 10 or Windows 11
+- .NET 10 SDK
+- A mouse
+
+### Clone the repository
+
+```bash
+git clone https://github.com/iabhnv19/FlickIt.git
+cd FlickIt
+```
+
+### Run
+
+```bash
 dotnet run --project FlickIt.csproj
 ```
 
-The app installs two low-level hooks (mouse + keyboard) and keeps running.
-Press `Ctrl+C` to stop.
+The console prints `Mouse gesture engine running. Press Ctrl+C to stop.` and stays active in the background. Press `Ctrl+C` to exit.
 
-## Gestures
+## Build and test
 
-| Gesture      | Trigger                                                        | Default action |
-|--------------|----------------------------------------------------------------|----------------|
-| `Shake`      | Mouse moves quickly back and forth (oscillation) within ~1.5s | Minimize       |
-| `DoubleClick`| Two clicks of the same button within 500ms, within ~30px      | Show Desktop   |
-| `TripleClick`| Three clicks of the same button within 500ms total           | Minimize       |
-| `Drag`       | Press a button, then move more than 12px before release       | Volume Up      |
-| `Hover`      | Mouse idle (no input) for 4s                                 | Lock           |
-| `Win+D`      | Hold Win, then press D                                        | Minimize       |
+### Windows
 
-Other actions available in the code (change the `GestureActions` table to
-wire them to gestures): `Minimize`, `ShowDesktop`, `VolumeUp`, `VolumeDown`,
-`CapsLock`, `Lock`.
+Build a debug binary:
 
-Tuning knobs (in `Program.cs` / `GestureEngine`):
-- double-click window: 500 ms / 30 px
-- drag threshold: 12 px
-- shake window: last 1.5 s, at least 5 moves, >60 px total travel, and
-  direction changes along an axis
+```bat
+dotnet build FlickIt.csproj
+```
 
-## How it works
+Build a release binary:
 
-- `SetWindowsHookEx(WH_MOUSE_LL, ...)` receives raw mouse messages; cursor
-  position is read with `GetCursorPos`.
-- `SetWindowsHookEx(WH_KEYBOARD_LL, ...)` watches for the Win key, then D.
-- Actions are performed with `ShowWindow`, `ShowDesktop`, `keybd_event` and
-  `LockWorkStation`.
+```bat
+dotnet build FlickIt.csproj -c Release
+```
 
-## Notes
+Run without rebuilding:
 
-- Must run on Windows (Win32 APIs).
-- Low-level hooks do not require admin.
-- The gestures above are the defaults; edit the `GestureActions` dictionary
-  (or add your own detection logic in `GestureEngine`) to remap them.
+```bat
+dotnet run --project FlickIt.csproj --no-build
+```
+
+The output is written to `bin/Debug/net10.0-windows/FlickIt.dll` (or `bin/Release/net10.0-windows/FlickIt.dll`).
+
+## Performance design
+
+The input path is intentionally kept cheap:
+
+- **Low-level hooks only** — no polling, no screen capture, no window enumeration during movement.
+- **Bounded history** — only the last 80 move points are kept in memory.
+- **Cheap position lookup** — a single `GetCursorPos` call per mouse event.
+- **Sparse idle check** — Hover is evaluated by a 500 ms timer, not on every frame.
+- **Debounced gestures** — the same gesture cannot fire twice within 1.5 s.
+- **No UI thread pressure** — the console app only pumps messages for the hooks.
+- **No dependencies** — the Win32 APIs are called directly through P/Invoke.
+
+## How to use
+
+### Remap a gesture
+
+1. Open `Program.cs`.
+2. Find the `GestureActions` dictionary.
+3. Change the action value for the gesture you want to remap.
+4. Save and run `dotnet run --project FlickIt.csproj`.
+
+Available actions: `Minimize`, `ShowDesktop`, `VolumeUp`, `VolumeDown`, `CapsLock`, `Lock`.
+
+### Tune the sensitivity
+
+All thresholds live in `GestureEngine` and `Program.cs`:
+
+| Setting | Default |
+|---------|---------|
+| Double-click window | 500 ms / 30 px |
+| Drag threshold | 12 px |
+| Shake window | 1.5 s, >=5 moves, >60 px travel |
+| Hover idle time | 4 s |
+| Gesture debounce | 1.5 s |
+
+### Stop the app
+
+Press `Ctrl+C` in the console window. The hooks are unregistered automatically.
+
+## Gesture map
+
+```text
+FlickIt
+├── Mouse hook (WH_MOUSE_LL)
+│   ├── MouseMove  -> Drag, Shake
+│   └── MouseDown  -> DoubleClick, TripleClick, Drag start
+├── Keyboard hook (WH_KEYBOARD_LL)
+│   └── Win + D    -> Win+D
+├── Timer (500 ms)
+│   └── Idle > 4 s -> Hover
+└── Gesture event
+    └── GestureActions -> Minimize | ShowDesktop | Volume | CapsLock | Lock
+```
+
+## Privacy and permissions
+
+FlickIt is a local-only utility.
+
+### Permissions used
+
+- None. Low-level input hooks do not require administrator privileges.
+- No `INTERNET` access, no stored credentials, no telemetry.
+
+### Security & privacy features
+
+- Input is observed but never logged to disk.
+- Mouse events are forwarded unchanged to the system.
+- Only the gesture map is configurable, and it lives in source code.
+- All processing happens in the running process; nothing leaves the machine.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[Mouse / Keyboard input] --> B[WH_MOUSE_LL / WH_KEYBOARD_LL]
+    B --> C[MouseHookProc / KeyboardHookProc]
+    C --> D[GestureEngine]
+    D --> E{Gesture detected?}
+    E -->|yes| F[Gesture event]
+    F --> G[OnGestureDetected]
+    G --> H[GestureActions lookup]
+    H --> I[Minimize]
+    H --> J[Show Desktop]
+    H --> K[keybd_event: Volume / Caps Lock]
+    H --> L[LockWorkStation]
+    E -->|no| M[CallNextHookEx: normal input continues]
+```
+
+### Component responsibilities
+
+| Component | Responsibility |
+|-----------|----------------|
+| `Program.Main` | Installs hooks, runs the message pump, and handles `Ctrl+C` cleanup |
+| `MouseHookProc` | Routes raw mouse messages into the gesture engine |
+| `KeyboardHookProc` | Detects the Win key followed by `D` |
+| `GestureEngine` | Tracks move/click history and detects gestures |
+| `OnGestureDetected` | Maps gesture names to actions and executes them |
+| `GestureActions` | Single source of truth for gesture-to-action bindings |
+
+## Project structure
+
+```text
+FlickIt/
+├── FlickIt.csproj          # .NET 10 Windows console project
+├── Program.cs              # Hooks, gesture engine, and actions
+├── README.md
+├── .gitignore
+└── bin/                    # Build output (ignored)
+    └── Debug/
+        └── net10.0-windows/
+```
+
+## Dependencies
+
+| Dependency | Purpose |
+|------------|---------|
+| .NET 10 SDK | Build and runtime |
+| `user32.dll` | Low-level hooks, cursor position, window minimize, keyboard events, workstation lock |
+| `kernel32.dll` | Module handle lookup |
+| Shell COM (`Shell.Application`) | Show Desktop (`ToggleDesktop`) |
+
+No NuGet packages are required.
+
+## Troubleshooting
+
+<details>
+<summary><b>Build fails with a SourceLink hash error</b></summary>
+
+The repository uses SHA-256 object format. `FlickIt.csproj` sets `EnableSourceControlManagerQueries=false` so SourceLink does not validate the 64-character commit hash.
+</details>
+
+<details>
+<summary><b>"Failed to install the low-level mouse hook."</b></summary>
+
+Low-level hooks require an active Windows desktop session. Run the app from a normal Windows user session, not inside a headless/service context. No administrator rights are needed.
+</details>
+
+<details>
+<summary><b>"Unable to find an entry point named ..." at startup</b></summary>
+
+Make sure you are building the latest source. Earlier versions declared `GetModuleHandle` in `user32.dll` and called a non-existent `ShowDesktop()` export; both are fixed.
+</details>
+
+<details>
+<summary><b>Gestures feel too sensitive or too slow</b></summary>
+
+Adjust the thresholds in `GestureEngine` (shake, double-click, drag) and the hover timer in `Program.Main`. Restart the app after editing.
+</details>
+
+## Known limitations
+
+- Windows only — the implementation depends on Win32 low-level hooks.
+- No settings UI — gestures are configured in source code.
+- Shake detection is axis-agnostic (left/right or up/down both work).
+- Hover is a simple 4 s idle timer, not a dwell gesture with visual feedback.
+- A LICENSE file has not been added yet.
+
+## Contributing
+
+Contributions are welcome — open an issue or pull request on the repository.
+
+## License
+
+No license file has been added yet. Add one before distributing.
+
+## Developer
+
+Developed By
+<div align="center">
+
+<table>
+  <tr>
+    <td align="center">
+      <a href="https://github.com/iabhnv19">
+        <img src="https://github.com/iabhnv19.png" width="80" height="80" alt="Abhinav's GitHub profile picture" />
+        <br />
+        <strong>Abhinav</strong>
+        <br />
+        @iabhnv19
+      </a>
+    </td>
+  </tr>
+</table>
+</div>
+
+<div align="center">
+
+**Built with C#, .NET, and the Win32 API for a faster desktop workflow.**
+
+</div>
