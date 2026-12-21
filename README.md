@@ -41,7 +41,7 @@ There is no account system, sign-in flow, cloud sync, telemetry, analytics servi
 | Action Dispatch | Minimize, Show Desktop, Volume Up/Down, Caps Lock, and Lock Workstation |
 | Easy Remapping | One `GestureActions` dictionary controls every gesture-to-action mapping |
 | Local & Private | No internet permission, no data collection, no admin rights |
-| Tiny Footprint | Single `.csproj`, one source file, no NuGet dependencies |
+| Tiny Footprint | Single app `.csproj`, two source files, and no app NuGet dependencies |
 
 ## Features
 
@@ -249,7 +249,8 @@ FlickIt/
 ├── README.md
 ├── SECURITY.md
 ├── FlickIt.csproj                   # .NET 10 Windows console project
-├── Program.cs                       # Hooks, gesture engine, and actions
+├── Program.cs                       # Hooks and action dispatch
+├── GestureEngine.cs                 # Gesture detection logic
 ├── .gitignore
 └── bin/                             # Build output (ignored)
     └── Debug/
