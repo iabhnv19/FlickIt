@@ -11,7 +11,7 @@ FlickIt is a small, open-source Windows utility that watches raw mouse input thr
 ![Runtime](https://img.shields.io/badge/runtime-.NET%2010-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)
 ![Input](https://img.shields.io/badge/input-Win32%20Hooks-6DB33F?style=for-the-badge)
 ![Privacy](https://img.shields.io/badge/privacy-100%25%20local-2EA44F?style=for-the-badge)
-![License](https://img.shields.io/badge/license-Add%20one-lightgrey?style=for-the-badge)
+![License](https://img.shields.io/badge/license-Apache%202.0-red?style=for-the-badge)
 
 </div>
 
@@ -240,11 +240,18 @@ flowchart TD
 
 ```text
 FlickIt/
-├── FlickIt.csproj          # .NET 10 Windows console project
-├── Program.cs              # Hooks, gesture engine, and actions
+├── .github/
+│   ├── ISSUE_TEMPLATE/              # Bug report and feature request templates
+│   └── PULL_REQUEST_TEMPLATE.md
+├── CODE_OF_CONDUCT.md
+├── CONTRIBUTING.md
+├── LICENSE                          # Apache License 2.0
 ├── README.md
+├── SECURITY.md
+├── FlickIt.csproj                   # .NET 10 Windows console project
+├── Program.cs                       # Hooks, gesture engine, and actions
 ├── .gitignore
-└── bin/                    # Build output (ignored)
+└── bin/                             # Build output (ignored)
     └── Debug/
         └── net10.0-windows/
 ```
@@ -292,15 +299,18 @@ Adjust the thresholds in `GestureEngine` (shake, double-click, drag) and the hov
 - No settings UI — gestures are configured in source code.
 - Shake detection is axis-agnostic (left/right or up/down both work).
 - Hover is a simple 4 s idle timer, not a dwell gesture with visual feedback.
-- A LICENSE file has not been added yet.
 
 ## Contributing
 
-Contributions are welcome — open an issue or pull request on the repository.
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before opening issues or pull requests.
+
+## Security
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
-No license file has been added yet. Add one before distributing.
+FlickIt is released under the [Apache License 2.0](LICENSE).
 
 ## Developer
 
