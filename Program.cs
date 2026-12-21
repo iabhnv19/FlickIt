@@ -131,8 +131,7 @@ internal static class Program
     private static readonly Dictionary<string, string> GestureActions = new Dictionary<string, string>
     {
         { "Shake", "Minimize" },
-        { "DoubleClick", "ShowDesktop" },
-        { "TripleClick", "Minimize" },
+        { "Circle", "ShowDesktop" },
         { "Drag", "VolumeUp" },
         { "Hover", "Lock" },
         { "Win+D", "Minimize" },

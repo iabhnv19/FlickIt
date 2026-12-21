@@ -4,7 +4,7 @@
 
 ### Fast, private, and lightweight mouse gestures for Windows.
 
-FlickIt is a small, open-source Windows utility that watches raw mouse input through low-level Win32 hooks and turns simple physical gestures — shakes, double clicks, drags, and hovers — into desktop actions like Show Desktop, Minimize, Volume, Caps Lock, and Lock.
+FlickIt is a small, open-source Windows utility that watches raw mouse input through low-level Win32 hooks and turns simple physical gestures — fast horizontal shakes, drawn circles, drags, and hovers — into desktop actions like Show Desktop, Minimize, Volume, Caps Lock, and Lock.
 
 ![Platform](https://img.shields.io/badge/platform-Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white)
 ![Language](https://img.shields.io/badge/language-C%23-239120?style=for-the-badge&logo=csharp&logoColor=white)
@@ -26,7 +26,7 @@ It is built around a simple idea: the gesture path must stay cheap. FlickIt uses
 The workflow is predictable:
 
 ```text
-Run FlickIt -> Move/click naturally -> Gesture detected -> Action fired instantly
+Run FlickIt -> Move the mouse naturally -> Gesture detected -> Action fired instantly
 ```
 
 There is no account system, sign-in flow, cloud sync, telemetry, analytics service, or tracking endpoint.
@@ -37,7 +37,7 @@ There is no account system, sign-in flow, cloud sync, telemetry, analytics servi
 |------------|-------------|
 | Native Mouse Hooks | `WH_MOUSE_LL` receives raw mouse messages; cursor position is read with `GetCursorPos` |
 | Keyboard Hook | `WH_KEYBOARD_LL` watches for the Win key followed by `D` (`Win+D`) |
-| Gesture Detection | Shake, Double Click, Triple Click, Drag, Hover, and Win+D |
+| Gesture Detection | Shake, Circle, Drag, Hover, and Win+D |
 | Action Dispatch | Minimize, Show Desktop, Volume Up/Down, Caps Lock, and Lock Workstation |
 | Easy Remapping | One `GestureActions` dictionary controls every gesture-to-action mapping |
 | Local & Private | No internet permission, no data collection, no admin rights |
@@ -47,14 +47,13 @@ There is no account system, sign-in flow, cloud sync, telemetry, analytics servi
 
 ### Gesture Engine
 
-- **Shake** — rapid back-and-forth movement (>=5 moves in ~1.5 s, axis direction changes, >60 px travel)
-- **Double Click** — two presses of the same button within 500 ms and ~30 px
-- **Triple Click** — three presses of the same button within the same short burst
-- **Drag** — press a button and move more than 12 px before release
+- **Shake** — fast left/right oscillation (>=3 direction changes, >120 px horizontal travel in <=1.2 s)
+- **Circle** — hold a mouse button and draw a closed `O` (roughly round path, at least 12 points)
+- **Drag** — hold a button, move, then release; fires only if the stroke was not a Circle
 - **Hover** — mouse idle for 4 s
 - **Win+D** — hold the Windows key, then press `D`
 
-Repeated gestures are debounced for 1.5 s, and Hover fires only once per idle period, so actions do not spam.
+Plain clicks no longer trigger actions. Repeated gestures are debounced for 1.5 s, and Hover fires only once per idle period, so actions do not spam.
 
 ### Native Win32 Actions
 
@@ -72,8 +71,7 @@ Every gesture is a plain string key in `GestureActions`:
 private static readonly Dictionary<string, string> GestureActions = new()
 {
     { "Shake", "Minimize" },
-    { "DoubleClick", "ShowDesktop" },
-    { "TripleClick", "Minimize" },
+    { "Circle", "ShowDesktop" },
     { "Drag", "VolumeUp" },
     { "Hover", "Lock" },
     { "Win+D", "Minimize" },
@@ -166,9 +164,9 @@ All thresholds live in `GestureEngine` and `Program.cs`:
 
 | Setting | Default |
 |---------|---------|
-| Double-click window | 500 ms / 30 px |
+| Shake window | 1.2 s, >=3 horizontal direction changes, >120 px travel |
+| Circle window | 2.5 s, >=12 points, near-full 360° loop, radius 25–400 px |
 | Drag threshold | 12 px |
-| Shake window | 1.5 s, >=5 moves, >60 px travel |
 | Hover idle time | 4 s |
 | Gesture debounce | 1.5 s |
 
@@ -181,8 +179,9 @@ Press `Ctrl+C` in the console window. The hooks are unregistered automatically.
 ```text
 FlickIt
 ├── Mouse hook (WH_MOUSE_LL)
-│   ├── MouseMove  -> Drag, Shake
-│   └── MouseDown  -> DoubleClick, TripleClick, Drag start
+│   ├── MouseMove  -> Shake + stroke tracking
+│   ├── MouseDown  -> start stroke
+│   └── MouseUp    -> Circle | Drag
 ├── Keyboard hook (WH_KEYBOARD_LL)
 │   └── Win + D    -> Win+D
 ├── Timer (500 ms)
@@ -291,14 +290,15 @@ Make sure you are building the latest source. Earlier versions declared `GetModu
 <details>
 <summary><b>Gestures feel too sensitive or too slow</b></summary>
 
-Adjust the thresholds in `GestureEngine` (shake, double-click, drag) and the hover timer in `Program.Main`. Restart the app after editing.
+Adjust the thresholds in `GestureEngine` (shake, circle, drag) and the hover timer in `Program.Main`. Restart the app after editing.
 </details>
 
 ## Known limitations
 
 - Windows only — the implementation depends on Win32 low-level hooks.
 - No settings UI — gestures are configured in source code.
-- Shake detection is axis-agnostic (left/right or up/down both work).
+- Shake is horizontal only; vertical shaking is ignored.
+- Circle must be drawn while a mouse button is held; it is detected on release.
 - Hover is a simple 4 s idle timer, not a dwell gesture with visual feedback.
 
 ## Contributing

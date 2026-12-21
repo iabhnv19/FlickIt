@@ -1,8 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace MouseGestures;
-
 
 // ---------------------------------------------------------------------------
 // Gesture engine: tracks mouse events and fires gesture names
@@ -11,13 +11,11 @@ public sealed class GestureEngine
 {
     public event Action<string> Gesture;
 
-    private readonly List<(int x, int y, DateTime)> _moves = new List<(int x, int y, DateTime)>();
+    private readonly object _sync = new object();
+    private readonly List<(int x, int y, DateTime time)> _moves = new List<(int x, int y, DateTime time)>();
+    private readonly List<(int x, int y, DateTime time)> _stroke = new List<(int x, int y, DateTime time)>();
+
     private DateTime _lastActivity = DateTime.MinValue;
-    private int _lastClickButton = -1;
-    private int _lastClickX;
-    private int _lastClickY;
-    private DateTime _lastClickTime;
-    private int _consecutiveClicks;
     private bool _dragging;
     private int _dragStartX;
     private int _dragStartY;
@@ -28,68 +26,74 @@ public sealed class GestureEngine
     // MouseMove
     public void MouseMove(int x, int y)
     {
-        var now = DateTime.UtcNow;
-        _moves.Add((x, y, now));
-        if (_moves.Count > 80) _moves.RemoveAt(0);
-        _lastActivity = now;
-        _hoverFired = false;
-
-        // Drag: press and move more than 12px before release
-        if (_dragging && (Math.Abs(x - _dragStartX) > 12 || Math.Abs(y - _dragStartY) > 12))
+        lock (_sync)
         {
-            _dragging = false;
-            Fire("Drag");
-        }
+            DateTime now = DateTime.UtcNow;
+            _moves.Add((x, y, now));
+            if (_moves.Count > 120) _moves.RemoveAt(0);
+            _lastActivity = now;
+            _hoverFired = false;
 
-        // Shake: rapid oscillation (several moves inside a short window with
-        // direction changes and a decent amount of travel)
-        if (IsShake()) Fire("Shake");
+            if (_dragging)
+            {
+                _stroke.Add((x, y, now));
+                if (_stroke.Count > 240) _stroke.RemoveAt(0);
+            }
+
+            if (IsShake()) Fire("Shake");
+        }
     }
 
-    // MouseDown
+    // MouseDown starts a stroke. The button itself is no longer a gesture.
     public void MouseDown(int btn, int x, int y)
     {
-        var now = DateTime.UtcNow;
-        if (_lastClickButton == btn &&
-            (now - _lastClickTime).TotalMilliseconds <= 500 &&
-            Math.Abs(x - _lastClickX) <= 30 &&
-            Math.Abs(y - _lastClickY) <= 30)
+        lock (_sync)
         {
-            _consecutiveClicks++;
-            if (_consecutiveClicks == 2) Fire("DoubleClick");
-            if (_consecutiveClicks >= 3) Fire("TripleClick");
+            DateTime now = DateTime.UtcNow;
+            _dragging = true;
+            _dragStartX = x;
+            _dragStartY = y;
+            _stroke.Clear();
+            _stroke.Add((x, y, now));
+            _lastActivity = now;
+            _hoverFired = false;
         }
-        else
-        {
-            _consecutiveClicks = 1;
-        }
-
-        _lastClickButton = btn;
-        _lastClickTime = now;
-        _lastClickX = x;
-        _lastClickY = y;
-        _lastActivity = now;
-        _hoverFired = false;
-
-        // start tracking a potential drag
-        _dragging = true;
-        _dragStartX = x;
-        _dragStartY = y;
     }
 
-    // MouseUp
+    // MouseUp ends the stroke: a closed round path is a Circle, otherwise a
+    // sufficiently long straight-ish move is a Drag.
     public void MouseUp()
     {
-        _dragging = false;
+        lock (_sync)
+        {
+            if (!_dragging) return;
+            _dragging = false;
+            _lastActivity = DateTime.UtcNow;
+            _hoverFired = false;
+
+            if (IsCircle(_stroke))
+            {
+                Fire("Circle");
+            }
+            else if (MovedPastDragThreshold())
+            {
+                Fire("Drag");
+            }
+
+            _stroke.Clear();
+        }
     }
 
-    // Hover: called periodically; fires if the mouse has been idle for 4s
+    // Hover: called periodically; fires if the mouse has been idle for 4s.
     public void CheckHover()
     {
-        if (IsIdle() && !_hoverFired)
+        lock (_sync)
         {
-            Fire("Hover");
-            _hoverFired = true;
+            if (IsIdle() && !_hoverFired)
+            {
+                Fire("Hover");
+                _hoverFired = true;
+            }
         }
     }
 
@@ -99,45 +103,114 @@ public sealed class GestureEngine
                (DateTime.UtcNow - _lastActivity).TotalMilliseconds > 4000;
     }
 
-    // Shake detection over the recent move history
+    private bool MovedPastDragThreshold()
+    {
+        if (_stroke.Count == 0) return false;
+        var start = _stroke[0];
+        var end = _stroke[_stroke.Count - 1];
+        return Math.Abs(end.x - _dragStartX) > 12 ||
+               Math.Abs(end.y - _dragStartY) > 12 ||
+               Math.Abs(end.x - start.x) > 12 ||
+               Math.Abs(end.y - start.y) > 12;
+    }
+
+    // Shake: fast left/right oscillation in the last ~1.2 seconds.
     private bool IsShake()
     {
-        var cutoff = DateTime.UtcNow.AddMilliseconds(-1500);
-        var pts = new List<(int x, int y)>();
-        foreach (var m in _moves)
-        {
-            if (m.Item3 >= cutoff) pts.Add((m.x, m.y));
-        }
+        DateTime cutoff = DateTime.UtcNow.AddMilliseconds(-1200);
+        var pts = _moves.Where(m => m.time >= cutoff).ToList();
         if (pts.Count < 5) return false;
 
-        double total = 0;
-        bool altX = false, altY = false;
-        int prevX = 0, prevY = 0;
+        double horizontal = 0;
+        double vertical = 0;
+        int direction = 0;
+        int directionChanges = 0;
+
         for (int i = 1; i < pts.Count; i++)
         {
             int dx = pts[i].x - pts[i - 1].x;
             int dy = pts[i].y - pts[i - 1].y;
-            total += Math.Sqrt((double)dx * dx + (double)dy * dy);
-            if (dx != 0)
-            {
-                int s = Math.Sign(dx);
-                if (prevX != 0 && s != prevX) altX = true;
-                if (dx > 0) prevX = 1; else if (dx < 0) prevX = -1;
-            }
-            if (dy != 0)
-            {
-                int s = Math.Sign(dy);
-                if (prevY != 0 && s != prevY) altY = true;
-                if (dy > 0) prevY = 1; else if (dy < 0) prevY = -1;
-            }
+            horizontal += Math.Abs(dx);
+            vertical += Math.Abs(dy);
+
+            if (dx == 0) continue;
+            int sign = Math.Sign(dx);
+            if (direction != 0 && sign != direction) directionChanges++;
+            direction = sign;
         }
-        return total > 60 && (altX || altY);
+
+        double elapsed = (pts[pts.Count - 1].time - pts[0].time).TotalMilliseconds;
+        return directionChanges >= 3 &&
+               horizontal >= 120 &&
+               horizontal > vertical * 2 &&
+               elapsed <= 1200;
     }
 
-    // Fire a gesture (debounced so the same gesture doesn't spam)
+    // Circle: a closed, roughly round path drawn while a button is held.
+    private static bool IsCircle(List<(int x, int y, DateTime time)> stroke)
+    {
+        if (stroke.Count < 12) return false;
+
+        DateTime cutoff = DateTime.UtcNow.AddMilliseconds(-2500);
+        var pts = stroke.Where(p => p.time >= cutoff).ToList();
+        if (pts.Count < 12) return false;
+
+        double cx = pts.Average(p => p.x);
+        double cy = pts.Average(p => p.y);
+
+        var radii = pts.Select(p => Math.Sqrt(Math.Pow(p.x - cx, 2) + Math.Pow(p.y - cy, 2))).ToList();
+        double meanRadius = radii.Average();
+        if (meanRadius < 25 || meanRadius > 400) return false;
+
+        double variance = radii.Average(r => Math.Pow(r - meanRadius, 2));
+        double stdDev = Math.Sqrt(variance);
+        if (stdDev / meanRadius > 0.35) return false;
+
+        double totalAngle = 0;
+        int direction = 0;
+        int consistent = 0;
+        int deltas = 0;
+
+        for (int i = 1; i < pts.Count; i++)
+        {
+            double a0 = Math.Atan2(pts[i - 1].y - cy, pts[i - 1].x - cx);
+            double a1 = Math.Atan2(pts[i].y - cy, pts[i].x - cx);
+            double delta = a1 - a0;
+            while (delta > Math.PI) delta -= 2 * Math.PI;
+            while (delta < -Math.PI) delta += 2 * Math.PI;
+
+            totalAngle += delta;
+            if (Math.Abs(delta) < 0.01) continue;
+
+            deltas++;
+            int sign = Math.Sign(delta);
+            if (direction == 0) direction = sign;
+            else if (sign == direction) consistent++;
+        }
+
+        if (deltas < 8) return false;
+        if ((double)consistent / deltas < 0.8) return false;
+        if (Math.Abs(totalAngle) < 4.7 || Math.Abs(totalAngle) > 10) return false;
+
+        var first = pts[0];
+        var last = pts[pts.Count - 1];
+        double closeDistance = Math.Sqrt(Math.Pow(last.x - first.x, 2) + Math.Pow(last.y - first.y, 2));
+        if (closeDistance > Math.Max(30, meanRadius * 0.5)) return false;
+
+        double pathLength = 0;
+        for (int i = 1; i < pts.Count; i++)
+        {
+            pathLength += Math.Sqrt(
+                Math.Pow(pts[i].x - pts[i - 1].x, 2) +
+                Math.Pow(pts[i].y - pts[i - 1].y, 2));
+        }
+        return pathLength >= 2 * Math.PI * meanRadius * 0.6;
+    }
+
+    // Fire a gesture (debounced so the same gesture doesn't spam).
     private void Fire(string name)
     {
-        var now = DateTime.UtcNow;
+        DateTime now = DateTime.UtcNow;
         if (_lastFireName != null && name == _lastFireName &&
             (now - _lastFire).TotalMilliseconds < 1500)
         {
@@ -145,7 +218,6 @@ public sealed class GestureEngine
         }
         _lastFire = now;
         _lastFireName = name;
-        var h = Gesture;
-        if (h != null) h(name);
+        Gesture?.Invoke(name);
     }
 }
